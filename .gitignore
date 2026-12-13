@@ -1,0 +1,16 @@
+private/
+build/
+dist/
+__pycache__/
+*.py[cod]
+*.img
+*.bin
+*.exe
+*.dll
+*.wav
+*.pcm
+*.key
+*.pem
+adbkey*
+wifi.txt
+.env*
