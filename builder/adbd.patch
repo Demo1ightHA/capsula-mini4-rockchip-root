@@ -1,0 +1,523 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -1,131 +1,11 @@
+-#include<getopt.h>
+-#include<fcntl.h>
+-#include<stdio.h>
+-#include<stdlib.h>
+-#include<unistd.h>
+-#include<stdbool.h>
+-#include<strings.h>
+-#include"adbd/fdevent.h"
+-#include"adbd/adb.h"
+-static int usage(){
+-	puts(
+-		"Android Debug Bridge Daemon for Embedded Linux\n"
+-		"\n"
+-		"Usage: \n"
+-		"  adbd [--recovery] [--auth] [--logdir LOGDIR] [--log LOGFILE] [--shell SHELL] \n"
+-		"       [--banner BANNER] [--devname DEVICE_NAME] [--devmodel DEVICE_MODEL] \n"
+-		"       [--devproduct DEVICE_PRODUCT] [--external EXTERNAL_STORAGE] [--daemon] \n"
+-		"\n"
+-		"Defaults: \n"
+-		"  LOGDIR     : \"/var/log/adb\"\n"
+-		"  LOGFILE    : \"LOGDIR/adb-%%Y-%%m-%%d-%%H-%%M-%%S.log\"\n"
+-		"  BANNER     : \"device\"\n"
+-		"  DEVNAME    : \"Linux\"\n"
+-		"  DEVMODEL   : \"Systemd\"\n"
+-		"  DEVPRODUCT : \"GNU\"\n"
+-		"  EXTERNAL   : env var 'ADB_EXTERNAL_STORAGE' or \"/media\"\n"
+-		"  SHELL      : env var 'SHELL' or \"/bin/sh\"\n"
+-		"\n"
+-		"Values: \n"
+-		"  LOGDIR     : writable folder path (must exists).\n"
+-		"  LOGFILE    : writable file path (not exists) or '-' for stdout/stderr.\n"
+-		"  BANNER     : \"bootloader\", \"sideload\", \"recovery\", \"device\"\n"
+-		"  DEVNAME    : string (A-Z, a-z, 0-9, '-', '_')\n"
+-		"  DEVMODEL   : string (A-Z, a-z, 0-9, '-', '_')\n"
+-		"  DEVPRODUCT : string (A-Z, a-z, 0-9, '-', '_')\n"
+-		"  EXTERNAL   : folder path. (must exists)\n"
+-		"  SHELL      : executable file path. (must exists)\n"
+-		"  PROTOCOL   : force protocol. (usb or tcp)\n"
+-		"\n"
+-		"Options: \n"
+-		"\t --help                  , -h            : show this help.\n"
+-		"\t --protocol PROTOCOL     , -P PROTOCOL   : set protocol.\n"
+-		"\t --usb                   , -u            : set to USB protocol.\n"
+-		"\t --tcp                   , -t            : set to TCP protocol.\n"
+-		"\t --daemon                , -d            : run in daemon mode.\n"
+-		"\t --auth                  , -a            : turn on adbd need auth.\n"
+-		"\t --recovery              , -r            : set adbd to recovery mode.\n"
+-		"\t --devname DEVNAME       , -n DEVNAME    : device name. (ro.product.name)\n"
+-		"\t --devmodel DEVMODEL     , -m DEVMODEL   : device model. (ro.product.model)\n"
+-		"\t --devproduct DEVPRODUCT , -p DEVPRODUCT : device product. (ro.product.product)\n"
+-		"\t --logdir LOGDIR         , -l LOGDIR     : logs save folder.\n"
+-		"\t --log LOGFILE           , -o LOGFILE    : log save path. (ignore LOGDIR)\n"
+-		"\t --banner BANNER         , -b BANNER     : device banner show in 'adb devices'.\n"
+-		"\t --shell SHELL           , -s SHELL      : system shell. (adb shell)\n"
+-		"\t --external EXTERNAL     , -e EXTERNAL   : external storage.\n"
+-		"\n"
+-		"Support Protocols: usb, tcp"
+-	);
+-	return 2;
++#include <stdio.h>
++#include <sys/resource.h>
++#include "adbd/adb.h"
++int main(void){
++    struct rlimit unlimited={RLIM_INFINITY,RLIM_INFINITY};
++    if(setrlimit(RLIMIT_FSIZE,&unlimited))return 1;
++    shell="/bin/sh";
++    setvbuf(stdout,NULL,_IOLBF,0);
++    puts("USB FunctionFS, pinned RSA authentication required");
++    return adb_main(1,0);
+ }
+-int main(int argc,char**argv){
+-	int o;
+-	const char*sopts="utrdahl:o:b:n:m:p:s:e:P:";
+-	const struct option lopts[]={
+-		{"recovery",   no_argument,       NULL, 'r'},
+-		{"daemon",     no_argument,       NULL, 'd'},
+-		{"auth",       no_argument,       NULL, 'a'},
+-		{"help",       no_argument,       NULL, 'h'},
+-		{"tcp",        no_argument,       NULL, 't'},
+-		{"usb",        no_argument,       NULL, 'u'},
+-		{"protocol",   required_argument, NULL, 'P'},
+-		{"logdir",     required_argument, NULL, 'l'},
+-		{"log",        required_argument, NULL, 'o'},
+-		{"banner",     required_argument, NULL, 'b'},
+-		{"devname",    required_argument, NULL, 'n'},
+-		{"devmodel",   required_argument, NULL, 'm'},
+-		{"devproduct", required_argument, NULL, 'p'},
+-		{"shell",      required_argument, NULL, 's'},
+-		{"external",   required_argument, NULL, 'e'},
+-		{NULL, 0, NULL, 0}
+-	};
+-	bool daemon=false;
+-	shell=getenv("SHELL");
+-	if(!shell)shell="/bin/sh";
+-	adb_external_storage=getenv("ADB_EXTERNAL_STORAGE");
+-	if(!adb_external_storage)adb_external_storage="/media";
+-	char proto=0;
+-	while((o=getopt_long(argc,argv,sopts,lopts,NULL))!=-1)switch(o){
+-		case 'h':return usage();break;
+-		case 'r':recovery_mode=1;break;
+-		case 'd':daemon=true;break;
+-		case 'a':auth_enabled=1;break;
+-		case 'l':log_dir=optarg;break;
+-		case 'o':log_file=optarg;break;
+-		case 'b':adb_device_banner=optarg;break;
+-		case 'n':values[0]=optarg;break;
+-		case 'm':values[1]=optarg;break;
+-		case 'p':values[2]=optarg;break;
+-		case 's':shell=optarg;break;
+-		case 'e':adb_external_storage=optarg;break;
+-		case 'u':proto=1;break;
+-		case 't':proto=2;break;
+-		case 'P':
+-			if(!strcasecmp(optarg,"tcp"))proto=2;
+-			else if(!strcasecmp(optarg,"usb"))proto=1;
+-			else{
+-				fprintf(stderr,"Invalid argument '%s' for --mode\n",optarg);
+-				return 2;
+-			}
+-		break;
+-		default:fprintf(stderr,"Unknown argument: %c\n",(char)o);return 2;
+-	}
+-	if(access(shell,X_OK)!=0){
+-		perror("adbd: no executable shell found");
+-		return 1;
+-	}
+-	if(daemon){
+-		pid_t p=fork();
+-		if(p>0){
+-			printf("adbd: daemon run with pid %d.\n",(int)p);
+-			return 0;
+-		}else if(p==0)setsid();
+-	        else if(p<0){
+-			perror("adbd: fork");
+-			return 1;
+-	        }
+-	}
+-	start_device_log();
+-	printf("adbd: adbd main starting\n");
+-	return adb_main(proto,DEFAULT_ADB_PORT);
+-}
+--- a/src/adbd/adb.c
++++ b/src/adbd/adb.c
+@@ -60,7 +60,7 @@
+ }
+ void put_apacket(apacket*p){free(p);}
+ void handle_online(atransport*t){printf("adbd: status change to online\n");t->online=1;}
+-void handle_offline(atransport*t){printf("adbd: status change to offline\n");t->online=0;run_transport_disconnects(t);}
++void handle_offline(atransport*t){printf("adbd: status change to offline\n");t->online=0;t->challenge_pending=0;run_transport_disconnects(t);}
+ static void send_ready(unsigned local,unsigned remote,atransport*t){
+ 	apacket*p=get_apacket();
+ 	p->msg.command=A_OKAY;
+@@ -100,12 +100,14 @@
+ static void send_auth_request(atransport*t){
+ 	apacket*p;
+ 	int ret;
++	t->challenge_pending=0;
+ 	if((ret=adb_auth_generate_token(t->token,sizeof(t->token)))!=sizeof(t->token)){
+ 		printf("adbd: error generating token ret=%d\n",ret);
+ 		return;
+ 	}
+ 	if(!(p=get_apacket()))return;
+ 	memcpy(p->data,t->token,ret);
++	t->challenge_pending=1;
+ 	p->msg.command=A_AUTH;
+ 	p->msg.arg0=ADB_AUTH_TOKEN;
+ 	p->msg.data_length=ret;
+@@ -216,32 +218,22 @@
+ 			}
+ 		return;
+ 		case A_CNXN:
+-			if(t->connection_state !=CS_OFFLINE){
+-				t->connection_state=CS_OFFLINE;
+-				handle_offline(t);
+-			}
+-			parse_banner((char*)p->data,t);
+-			if(HOST||!auth_enabled){
+-				handle_online(t);
+-				if(!HOST)send_connect(t);
+-			}else send_auth_request(t);
+-		break;
+-		case A_AUTH:
+-			if(p->msg.arg0==ADB_AUTH_TOKEN){
+-				t->key=adb_auth_nextkey(t->key);
+-				if(t->key)send_auth_response(p->data,p->msg.data_length,t);
+-				else send_auth_publickey(t);
+-			}else if(p->msg.arg0==ADB_AUTH_SIGNATURE){
+-				if(adb_auth_verify(t->token,p->data,p->msg.data_length)){
+-					adb_auth_verified(t);
+-					t->failed_auth_attempts=0;
+-				}else{
+-					if(t->failed_auth_attempts++>10)adb_sleep_ms(1000);
+-					send_auth_request(t);
+-				}
+-			}else if(p->msg.arg0==ADB_AUTH_RSAPUBLICKEY)adb_auth_confirm_key(p->data,p->msg.data_length,t);
+-		break;
+-		case A_OPEN:
++            handle_offline(t);
++            t->connection_state=CS_HOST;
++            send_auth_request(t);
++            break;
++        case A_AUTH:
++            if (!t->challenge_pending || t->online ||
++                p->msg.arg0 != ADB_AUTH_SIGNATURE) break;
++            t->challenge_pending=0;
++            if (adb_auth_verify(t->token,p->data,p->msg.data_length)) {
++                adb_auth_verified(t);
++            } else {
++                adb_sleep_ms(200);
++                send_auth_request(t);
++            }
++            break;
++        case A_OPEN:
+ 			if(!t->online)break;
+ 			char*name=(char*)p->data;
+ 			name[p->msg.data_length>0?p->msg.data_length-1:0]=0;
+@@ -473,31 +465,13 @@
+ }
+ void build_local_name(char*target_str,size_t target_size,int server_port){snprintf(target_str,target_size,"tcp:%d",server_port);}
+ int adb_main(int force_usb,int server_port){
+-	umask(000);
+-	atexit(adb_cleanup);
+-	signal(SIGPIPE,SIG_IGN);
+-	init_transport_registration();
+-	if(auth_enabled)adb_auth_init();
+-	if(NULL!=adb_external_storage)setenv("EXTERNAL_STORAGE",adb_external_storage,1);
+-	else printf("adbd: ADB_EXTERNAL_STORAGE is not set. Leaving EXTERNAL_STORAGE unchanged.\n");
+-	char local_name[30];
+-	build_local_name(local_name,sizeof(local_name),server_port);
+-	if(install_listener(local_name,"*smartsocket*",NULL,0))exit(1);
+-	int usb=0;
+-	if(force_usb!=2&&(access(USB_ADB_PATH,F_OK)==0||access(USB_FFS_ADB_EP0,F_OK)==0)){
+-		printf("adbd: using USB.\n");
+-		usb_init();
+-		usb=1;
+-	}
+-	if(force_usb==1&&usb!=1){
+-		printf("adbd: failed to open USB\n");
+-		return 1;
+-	}else if(usb!=1){
+-		printf("adbd: using Local Port.\n");
+-		local_init(DEFAULT_ADB_LOCAL_TRANSPORT_PORT);
+-	}
+-	init_jdwp();
+-	fdevent_loop();
++	umask(077);
++    atexit(adb_cleanup);
++    signal(SIGPIPE,SIG_IGN);
++    if(access(USB_FFS_ADB_EP0,F_OK)!=0)return 1;
++    init_transport_registration();
++    usb_init();
++    fdevent_loop();
+ 	usb_cleanup();
+ 	return 0;
+ }
+--- a/src/adbd/adb.h
++++ b/src/adbd/adb.h
+@@ -70,6 +70,7 @@
+ 	int kicked;
+ 	adisconnect disconnects;
+ 	void*key;
++	int challenge_pending;
+ 	unsigned char token[TOKEN_SIZE];
+ 	fdevent auth_fde;
+ 	unsigned failed_auth_attempts;
+--- a/src/adbd/adb_auth_client.c
++++ b/src/adbd/adb_auth_client.c
+@@ -1,146 +1,14 @@
+-#include<stdio.h>
+-#include<string.h>
+-#include<resolv.h>
+-#include<cutils/list.h>
+-#include<cutils/sockets.h>
+-#include"sysdeps.h"
+-#include"adb.h"
+-#include"adb_auth.h"
+-#include"fdevent.h"
+-#include"mincrypt/rsa.h"
+-#define TRACE_TAG TRACE_AUTH
+-extern int b64_pton(char const*src,u_char*target,size_t targsize);
+-struct adb_public_key{struct listnode node;RSAPublicKey key;};
+-static struct listnode key_list;
+-static char *key_paths[]={"/etc/adb_keys","/etc/adb/keys","/adb_keys","/data/misc/adb/adb_keys",NULL};
+-static fdevent listener_fde;
+-static int framework_fd=-1;
+-static void read_keys(const char *file,struct listnode *list){
+-	struct adb_public_key *key;
+-	FILE *f;
+-	char buf[MAX_PAYLOAD],*sep;
+-	int ret;
+-	if(!(f=fopen(file,"r"))){
+-		printf("Can't open '%s'\n",file);
+-		return;
+-	}
+-	while(fgets(buf,sizeof(buf),f)){
+-		if(!(key=calloc(1,sizeof(*key)+4))){
+-			printf("Can't malloc key\n");
+-			break;
+-		}
+-		sep=strpbrk(buf," \t");
+-		if(sep)*sep='\0';
+-		if((ret=b64_pton(buf,(u_char*)&key->key,sizeof(key->key)+4)!=sizeof(key->key))){
+-			printf("%s: Invalid base64 data ret=%d\n",file,ret);
+-			free(key);
+-			continue;
+-		}
+-		if(key->key.len!=RSANUMWORDS) {
+-			printf("%s: Invalid key len %d\n",file,key->key.len);
+-			free(key);
+-			continue;
+-		}
+-		list_add_tail(list,&key->node);
+-	}
+-	fclose(f);
++#include <errno.h>
++#include <unistd.h>
++#include <sys/syscall.h>
++#include "mincrypt/rsa.h"
++#include "pin.h"
++
++int adb_auth_generate_token(void *out,size_t size){
++    ssize_t n;
++    do { n=syscall(SYS_getrandom,out,size,0); } while(n<0 && errno==EINTR);
++    return n==size?(int)n:0;
+ }
+-static void free_keys(struct listnode *list){
+-	struct listnode *item;
+-	while(!list_empty(list)){
+-		item=list_head(list);
+-		list_remove(item);
+-		free(node_to_item(item,struct adb_public_key,node));
+-	}
++int adb_auth_verify(void *token,void *signature,int len){
++    return RSA_verify(&trusted,signature,len,token);
+ }
+-void adb_auth_reload_keys(void){
+-	char *path,**paths=key_paths;
+-	struct stat buf;
+-	free_keys(&key_list);
+-	while((path=*paths++))if(!stat(path,&buf)){
+-		printf("Loading keys from '%s'\n",path);
+-		read_keys(path,&key_list);
+-	}
+-}
+-int adb_auth_generate_token(void *token,size_t token_size){
+-	FILE *f;
+-	int ret;
+-	if(!(f=fopen("/dev/urandom","r")))return 0;
+-	ret=fread(token,token_size,1,f);
+-	fclose(f);
+-	return ret*token_size;
+-}
+-int adb_auth_verify(void *token,void *sig,int siglen){
+-	/*
+-	struct listnode *item;
+-	struct adb_public_key *key;
+-	if(siglen!=RSANUMBYTES)return 0;
+-	list_for_each(item,&key_list){
+-		key=node_to_item(item,struct adb_public_key,node);
+-		if(RSA_verify(&key->key,sig,siglen,token))return 1;
+-	}*/
+-	return 0;
+-}
+-static void adb_auth_event(int fd,unsigned events,void *data){
+-	atransport *t=data;
+-	char response[2];
+-	int ret;
+-	if(!(events&FDE_READ))return;
+-	if((ret=unix_read(fd,response,sizeof(response)))<0){
+-		printf("Disconnect");
+-		fdevent_remove(&t->auth_fde);
+-		framework_fd=-1;
+-	}else if(ret==2&&response[0]=='O'&&response[1]=='K'){
+-		adb_auth_reload_keys();
+-		adb_auth_verified(t);
+-	}
+-}
+-void adb_auth_confirm_key(unsigned char *key,size_t len,atransport *t){
+-	char msg[MAX_PAYLOAD];
+-	int ret;
+-	if(framework_fd<0){
+-		printf("Client not connected\n");
+-		return;
+-	}
+-	if(key[len-1]!='\0'){
+-		printf("Key must be a null-terminated string\n");
+-		return;
+-	}
+-	if((ret=snprintf(msg,sizeof(msg),"PK%s",key))>=(signed)sizeof(msg)){
+-		printf("Key too long: %d\n",ret);
+-		return;
+-	}
+-	printf("sending '%s'\n",msg);
+-	if(unix_write(framework_fd,msg,ret)<0) {
+-		perror("failed to write PK");
+-		return;
+-	}
+-	fdevent_install(&t->auth_fde,framework_fd,adb_auth_event,t);
+-	fdevent_add(&t->auth_fde,FDE_READ);
+-}
+-static void adb_auth_listener(int fd,unsigned events,void *data){
+-	struct sockaddr addr;
+-	socklen_t alen;
+-	int s;
+-	alen=sizeof(addr);
+-	if((s=adb_socket_accept(fd,&addr,&alen))<0) {
+-		printf("Failed to accept: errno=%d\n",errno);
+-		return;
+-	}
+-	framework_fd=s;
+-}
+-void adb_auth_init(void){
+-	int fd;
+-	list_init(&key_list);
+-	adb_auth_reload_keys();
+-	if((fd=android_get_control_socket("adbd"))<0){
+-		printf("Failed to get adbd socket\n");
+-		return;
+-	}
+-	if(listen(fd,4)<0){
+-		printf("Failed to listen on '%d'\n",fd);
+-		return;
+-	}
+-	fdevent_install(&listener_fde,fd,adb_auth_listener,NULL);
+-	fdevent_add(&listener_fde,FDE_READ);
+-}
+--- a/src/adbd/services.c
++++ b/src/adbd/services.c
+@@ -195,33 +195,8 @@
+ }
+ int service_to_fd(const char *name){
+ 	int ret=-1;
+-	if(!strncmp(name,"tcp:",4)){
+-		int port=atoi(name+ 4);
+-		name=strchr(name+4,':');
+-		if(name!=0)return -1;
+-		else if((ret=socket_loopback_client(port,SOCK_STREAM))>=0)disable_tcp_nagle(ret);
+-	}else if(!strncmp(name,"local:",6))ret=socket_local_client(name+6,ANDROID_SOCKET_NAMESPACE_RESERVED,SOCK_STREAM);
+-	else if(!strncmp(name,"localreserved:",14))ret=socket_local_client(name+14,ANDROID_SOCKET_NAMESPACE_RESERVED,SOCK_STREAM);
+-	else if(!strncmp(name,"localabstract:",14))ret=socket_local_client(name+14,ANDROID_SOCKET_NAMESPACE_ABSTRACT,SOCK_STREAM);
+-	else if(!strncmp(name,"localfilesystem:",16))ret=socket_local_client(name+16,ANDROID_SOCKET_NAMESPACE_FILESYSTEM,SOCK_STREAM);
+-	else if(!strncmp("dev:",name,4))ret=unix_open(name+ 4,O_RDWR);
+-	else if(!strncmp(name,"framebuffer:",12))ret=create_service_thread(framebuffer_service,0);
+-	else if(recovery_mode&&!strncmp(name,"recover:",8))ret=create_service_thread(recover_service,(void*)atoi(name+8));
+-	else if(!strncmp(name,"jdwp:",5))ret=create_jdwp_connection_fd(atoi(name+5));
+-	else if(!strncmp(name,"log:",4))ret=create_service_thread(log_service,get_log_file_path(name+4));
+-	else if(!HOST&&!strncmp(name,"shell:",6))ret=name[6]?create_subproc_thread(name+6):create_subproc_thread(0);
+-	else if(!strncmp(name,"sync:",5))ret=create_service_thread(file_sync_service,NULL);
+-	else if(!strncmp(name,"remount:",8))ret=create_service_thread(remount_service,NULL);
+-	else if(!strncmp(name,"reboot:",7)){
+-		void*arg=strdup(name+7);
+-		if(!arg)return -1;
+-		ret=create_service_thread(reboot_service,arg);
+-		free(arg);
+-	}else if(!strncmp(name,"tcpip:",6)){
+-		int port;
+-		if(sscanf(name+6,"%d",&port)==0)port=0;
+-		ret=create_service_thread(restart_tcp_service,(void*)port);
+-	}else if(!strncmp(name,"usb:",4))ret=create_service_thread(restart_usb_service,NULL);
+-	if (ret >=0)close_on_exec(ret);
++	if(!strncmp(name,"shell:",6))ret=create_subproc_thread(name[6]?name+6:NULL);
++    else if(!strcmp(name,"sync:"))ret=create_service_thread(file_sync_service,NULL);
++    if (ret >=0)close_on_exec(ret);
+ 	return ret;
+ }
+--- a/src/adbd/sockets.c
++++ b/src/adbd/sockets.c
+@@ -182,12 +182,9 @@
+ asocket*create_local_service_socket(const char*name){
+ 	asocket*s;
+ 	int fd;
+-	if(!strcmp(name,"jdwp"))return create_jdwp_service_socket();
+-	if(!strcmp(name,"track-jdwp"))return create_jdwp_tracker_service_socket();
+ 	fd=service_to_fd(name);
+ 	if(fd<0)return 0;
+ 	s=create_local_socket(fd);
+-	if((!strncmp(name,"root:",5)&&getuid()!=0)||!strncmp(name,"usb:",4)||!strncmp(name,"tcpip:",6))s->exit_on_close=1;
+ 	return s;
+ }
+ typedef struct aremotesocket{asocket socket;adisconnect disconnect;}aremotesocket;
+--- a/src/adbd/usb_linux_client.c
++++ b/src/adbd/usb_linux_client.c
+@@ -206,7 +206,8 @@
+ 	size_t count=0;
+ 	int ret;
+ 	do{
+-		if((ret=adb_write(bulk_in,buf+count,length-count))>=0)count+=ret;
++		if((ret=adb_write(bulk_in,buf+count,length-count))>0)count+=ret;
++		else if(ret==0)return -1;
+ 		else if(errno!=EINTR)return ret;
+ 	}while(count<length);
+ 	return count;
+@@ -221,7 +222,11 @@
+ 	size_t count=0;
+ 	int ret;
+ 	do{
+-		if((ret=adb_read(bulk_out,buf+count,length-count))>=0)count+=ret;
++		if((ret=adb_read(bulk_out,buf+count,length-count))>0)count+=ret;
++		else if(ret==0){
++            /* USB OUT transfers may end with a zero-length packet. */
++            continue;
++        }
+ 		else if(errno!=EINTR){
+ 			printf("adbd: bulk read failed fd %d length %ld count %ld: %m\n",bulk_out,length,count);
+ 			return ret;
+@@ -255,12 +260,12 @@
+ 	h->kick=usb_ffs_kick;
+ 	h->control =-1;
+ 	h->bulk_out=-1;
+-	h->bulk_out=-1;
++	h->bulk_in=-1;
+ 	adb_cond_init(&h->notify,0);
+ 	adb_mutex_init(&h->lock,0);
+ 	if(adb_thread_create(&tid,usb_ffs_open_thread,h))fatal_errno("adbd: cannot create usb thread\n");
+ }
+-void usb_init(){if(access(USB_FFS_ADB_EP0,F_OK)==0)usb_ffs_init();else usb_adb_init();}
++void usb_init(){if(access(USB_FFS_ADB_EP0,F_OK)==0)usb_ffs_init();}
+ void usb_cleanup(){}
+ int usb_write(usb_handle*h,const void*data,int len){return h->write(h,data,len);}
+ int usb_read(usb_handle*h,void*data,int len){return h->read(h,data,len);}
