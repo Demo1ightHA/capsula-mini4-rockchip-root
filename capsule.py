@@ -181,8 +181,25 @@ def main(argv=None):
     prepare.add_argument("--exe", required=True, type=Path)
     prepare.add_argument("--boot", required=True, type=Path)
     prepare.add_argument("--out", required=True, type=Path)
+    build = commands.add_parser("build-adbd", help="Build pinned USB-only RSA adbd on the PC")
+    build.add_argument("--public-key", required=True, type=Path)
+    build.add_argument("--zig", required=True, type=Path)
+    build.add_argument("--out", required=True, type=Path)
+    build.add_argument("--archive", type=Path, help="Optional verified offline adbd source archive")
+    build.add_argument("--mincrypt", type=Path, help="Optional verified offline AOSP source directory")
+    test = commands.add_parser("test-adbd", help="Run ARM64 authentication regression on the PC")
+    test.add_argument("--binary", required=True, type=Path)
+    test.add_argument("--public-key", required=True, type=Path)
+    image = commands.add_parser("prepare-userdata", help="Prepare a new image file; never flash")
+    for arg in ("original", "binary", "public-key", "system-a", "system-b", "e2fs-dir", "out"):
+        image.add_argument("--" + arg, required=True, type=Path)
+    extract = commands.add_parser("extract-stock", help="Read and verify stock system files using 7-Zip")
+    for arg in ("image", "sevenzip", "out"):
+        extract.add_argument("--" + arg, required=True, type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.command in ("build-adbd", "test-adbd", "extract-stock", "prepare-userdata") and not __debug__:
+            raise ValueError("Run the builder without Python -O")
         if args.command == "doctor":
             result = doctor()
         elif args.command == "sha256":
@@ -191,10 +208,26 @@ def main(argv=None):
             result = inspect_gpt(args.file)
         elif args.command == "inspect-userdata":
             result = inspect_userdata(args.file)
-        else:
+        elif args.command == "prepare-loader":
             result = prepare_loader(args.exe, args.boot, args.out)
+        elif args.command == "build-adbd":
+            from builder.build import build_adbd
+            result = build_adbd(args.public_key, args.zig, args.out, args.archive, args.mincrypt)
+        elif args.command == "test-adbd":
+            from builder.auth_test import test_adbd
+            result = test_adbd(args.binary, args.public_key)
+        elif args.command == "extract-stock":
+            from builder.image import extract_stock
+            result = extract_stock(args.image, args.sevenzip, args.out)
+        else:
+            from builder.image import prepare_userdata
+            result = prepare_userdata(args.original, args.binary, args.public_key,
+                                      [args.system_a, args.system_b], args.e2fs_dir, args.out)
         print(json.dumps(result, indent=2, ensure_ascii=False))
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except ImportError:
+        print("Error: install builder/requirements.txt; see docs/BUILD.md", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, AssertionError, KeyError, struct.error, subprocess.SubprocessError) as error:
         # OS exceptions may include private local paths, so keep public output bounded.
         message = str(error) if isinstance(error, ValueError) else type(error).__name__
         print("Error: " + message, file=sys.stderr)

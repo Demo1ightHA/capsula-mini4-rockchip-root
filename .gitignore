@@ -14,3 +14,9 @@ __pycache__/
 adbkey*
 wifi.txt
 .env*
+adbd
+pin.h
+*.pub
+**/build.json
+**/auth-test.json
+**/manifest.json
