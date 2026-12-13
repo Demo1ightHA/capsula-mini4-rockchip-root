@@ -25,7 +25,15 @@ def main():
         public = tmp / 'test.pub'
         public.write_bytes(base64.b64encode(raw) + b' disposable-ci-fixture\n')
         zig = Path(ziglang.__file__).parent / ('zig.exe' if os.name == 'nt' else 'zig')
-        build_adbd(public, zig, tmp / 'build')
+        try:
+            build_adbd(public, zig, tmp / 'build')
+        except Exception:
+            # Only disposable CI data live here; retain the actionable tool error.
+            for name in ('source/patch-check.log', 'source/patch-apply.log', 'compile.log'):
+                log = tmp / 'build' / name
+                if log.exists():
+                    print(name + ':\n' + log.read_text(encoding='utf-8', errors='replace')[-6000:])
+            raise
         result = test_adbd(tmp / 'build/adbd', public)
         print('Public source build and %d ARM64 regression checks: PASS' % len(result['tests']))
 
