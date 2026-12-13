@@ -48,3 +48,7 @@ python capsule.py --help
 [capsula-jb](https://github.com/librecapsula/capsula-jb) и
 [capsulad](https://github.com/m4l3vich/capsulad).
 Происхождение компонентов описано в [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md).
+
+
+Для подключения колонки см. [сборку переходника питания и USB-данных](USB_ADAPTER.md)
+с фото плат и таблицей проводов.
