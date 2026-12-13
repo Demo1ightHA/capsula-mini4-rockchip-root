@@ -98,8 +98,12 @@ def prepare_sources(dest, archive=None, mincrypt=None):
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    run(['git', 'apply', '--check', str(HERE / 'adbd.patch')], cwd=dest)
-    run(['git', 'apply', str(HERE / 'adbd.patch')], cwd=dest)
+    # Normalize patch line endings even when extracted from a Windows ZIP checkout.
+    patch = dest / 'local-capsule.patch'
+    patch.write_text((HERE / 'adbd.patch').read_text(encoding='utf-8').rstrip('\n') + '\n',
+                     encoding='utf-8', newline='\n')
+    run(['git', 'apply', '--check', str(patch)], cwd=dest, log=dest / 'patch-check.log')
+    run(['git', 'apply', str(patch)], cwd=dest, log=dest / 'patch-apply.log')
 
 
 def build_adbd(public_key, zig, out, archive=None, mincrypt=None):
